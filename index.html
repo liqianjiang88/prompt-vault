@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>提示词库 · 分类速取</title>
+<!--
+  ============================================================
+  维护说明（给你或给 AI 看）
+  ------------------------------------------------------------
+  1) 所有提示词都集中在下方 JS 的 DATA 数组里。
+  2) 新增一条，只需照抄一个对象，改这几个字段：
+       cat  : 主分类，取值见 CATS（think/data/viz/doc/model/auto）
+       tags : 领域标签数组，如 ["通用"] 或 ["金融","电商"]
+       name : 短名（会显示在卡片标题）
+       use  : 一句话用途（越具体越好找）
+       text : 提示词正文（模板字符串，反引号包裹，可多行）
+  3) 分类不够用时，在 CATS 里加一个新 key 即可，页面会自动多出一个筛选按钮。
+  ============================================================
+-->
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; padding: 0 0 70px;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+    background: #f4f5f7; color: #1b1e23; line-height: 1.6;
+  }
+  .wrap { max-width: 780px; margin: 0 auto; padding: 0 14px; }
+
+  header {
+    position: sticky; top: 0; z-index: 50;
+    background: rgba(244,245,247,.94); backdrop-filter: blur(10px);
+    padding: 16px 0 10px; border-bottom: 1px solid #e6e8eb;
+  }
+  h1 { font-size: 19px; margin: 0 0 3px; letter-spacing: .2px; }
+  .sub { font-size: 12.5px; color: #7c828b; }
+
+  .searchbox { position: relative; margin: 12px 0 10px; }
+  .searchbox input {
+    width: 100%; border: 1px solid #dfe2e6; background: #fff; border-radius: 11px;
+    padding: 10px 34px 10px 34px; font-size: 14.5px; outline: none;
+    font-family: inherit; color: #1b1e23; transition: border-color .15s;
+  }
+  .searchbox input:focus { border-color: #2f7cf6; }
+  .searchbox .icon {
+    position: absolute; left: 11px; top: 50%; transform: translateY(-50%);
+    font-size: 14px; color: #a3a9b1; pointer-events: none;
+  }
+  .searchbox .clear {
+    position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+    border: 0; background: #eef0f3; color: #6d737b; width: 22px; height: 22px;
+    border-radius: 50%; font-size: 13px; line-height: 1; cursor: pointer; display: none;
+  }
+
+  .chips { display: flex; gap: 7px; overflow-x: auto; padding: 2px 0 4px; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip {
+    flex: none; border: 1px solid #dfe2e6; background: #fff; color: #4b515a;
+    border-radius: 999px; padding: 6px 12px; font-size: 12.5px; font-weight: 500;
+    cursor: pointer; white-space: nowrap; transition: all .15s; font-family: inherit;
+  }
+  .chip .n { color: #9aa0a8; font-size: 11px; margin-left: 3px; }
+  .chip.on { background: #1b1e23; border-color: #1b1e23; color: #fff; }
+  .chip.on .n { color: rgba(255,255,255,.62); }
+
+  .grouphead {
+    display: flex; align-items: center; gap: 8px;
+    margin: 24px 0 10px; padding-left: 2px;
+  }
+  .grouphead .dot { width: 3px; height: 14px; border-radius: 2px; background: #2f7cf6; }
+  .grouphead .t { font-size: 13.5px; font-weight: 700; color: #3c424a; letter-spacing: .3px; }
+  .grouphead .d { font-size: 11.5px; color: #9aa0a8; }
+
+  .card {
+    background: #fff; border-radius: 14px; padding: 13px 13px 11px;
+    margin-bottom: 11px; box-shadow: 0 1px 2px rgba(0,0,0,.05); border: 1px solid #eef0f2;
+  }
+  .head { display: flex; align-items: flex-start; gap: 9px; margin-bottom: 9px; }
+  .mark {
+    flex: none; width: 4px; align-self: stretch; border-radius: 2px; margin: 1px 0;
+  }
+  .titles { flex: 1; min-width: 0; }
+  .name { font-size: 15px; font-weight: 600; letter-spacing: .1px; }
+  .use { font-size: 12.5px; color: #7c828b; margin-top: 2px; }
+  .tags { display: flex; gap: 5px; margin-top: 6px; flex-wrap: wrap; }
+  .tag {
+    font-size: 10.5px; padding: 1px 6px; border-radius: 5px;
+    background: #eef3fd; color: #3a6fd8; letter-spacing: .2px;
+  }
+  .tag.src { background: #fdf3e6; color: #b07419; }
+
+  pre {
+    margin: 0; padding: 11px; background: #fafbfc; border: 1px solid #eceef1;
+    border-radius: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12.5px; line-height: 1.66; white-space: pre-wrap; word-break: break-word;
+    color: #2b2f36; max-height: 300px; overflow-y: auto;
+    user-select: text; -webkit-user-select: text;
+  }
+  .bar { display: flex; gap: 8px; margin-top: 9px; }
+  button.act {
+    flex: 1; border: 0; border-radius: 10px; padding: 10px; font-size: 13.5px;
+    font-weight: 600; background: #2f7cf6; color: #fff; cursor: pointer;
+    transition: background .15s, transform .08s; font-family: inherit;
+  }
+  button.act:active { transform: scale(.985); }
+  button.act.ok { background: #16a34a; }
+  button.ghost {
+    flex: none; background: #eef1f5; color: #4b515a; padding: 10px 15px;
+    border: 0; border-radius: 10px; font-size: 13.5px; font-weight: 600;
+    cursor: pointer; font-family: inherit;
+  }
+
+  .empty { text-align: center; color: #9aa0a8; font-size: 13.5px; padding: 50px 0; }
+  .hint {
+    background: #fff8e6; border: 1px solid #ffe1a8; border-radius: 12px;
+    padding: 11px 12px; font-size: 12.5px; color: #7a5b12; margin: 14px 0 4px;
+  }
+  footer { text-align: center; font-size: 11.5px; color: #a8adb4; padding: 30px 0 0; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <h1>提示词库 · 分类速取</h1>
+    <div class="sub"><span id="total"></span> 条 · <span id="catnum"></span> 类 · 点「复制」整段带走</div>
+    <div class="searchbox">
+      <span class="icon">🔍</span>
+      <input id="q" type="search" placeholder="搜名称、用途或内容关键词…" autocomplete="off">
+      <button class="clear" id="clr">×</button>
+    </div>
+    <div class="chips" id="chips"></div>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="hint">按钮点击直接复制；若被浏览器拦截，点「选中」后长按选区复制。</div>
+  <div id="app"></div>
+  <footer>ima.copilot · 2026-12-05 · 新增提示词见源码顶部说明</footer>
+</div>
+
+<script>
+/* ---------- 分类定义 ---------- */
+const CATS = {
+  think: { label: "思维升维", desc: "先想清楚再动手", color: "#7c5cf5" },
+  data:  { label: "取数与整理", desc: "把数据拿到手、摆整齐", color: "#2f7cf6" },
+  viz:   { label: "可视化看板", desc: "一眼看懂，能下钻", color: "#0ea5a4" },
+  doc:   { label: "报告与演示", desc: "成稿、成 PPT", color: "#e07b2d" },
+  model: { label: "建模测算", desc: "算得清、能对比", color: "#16a34a" },
+  auto:  { label: "定时自动化", desc: "不用想，到点自己跑", color: "#d6455d" }
+};
+
+/* ---------- 提示词数据（新增只改这里） ---------- */
+const DATA = [
+  {
+    cat: "think", tags: ["通用"], src: "Felix Rieseberg",
+    name: "深度 · 专家方法挑战判断",
+    use: "让产出做到专家水准，而不是扩大范围",
+    text: `我希望你把这项任务做得更深入，而不是仅仅扩大任务范围。在执行任务之前，先回答四个问题：
+
+1. 如果是这个领域最顶尖的专家，他会做哪些我没有要求的事情？
+2. 他会从哪些原始资料或数据入手，而不是直接使用别人整理好的信息？
+3. 他会采用哪些具体的专业方法、工具或者技术？
+4. 除了你自己的判断，还有哪些独立、客观的方式验证结果？
+
+然后，根据这四个问题，重新设计任务，再开始执行。`
+  },
+  {
+    cat: "think", tags: ["通用"], src: "Felix Rieseberg",
+    name: "高度 · 重新思考任务本身",
+    use: "先别执行，确认这件事该不该做、做到哪一层",
+    text: `我现在准备做一件事：【填写任务】。先不要执行，请帮我重新思考这个任务：
+
+1. 我为什么要做这件事？它背后真正想解决的问题是什么？
+2. 如果解决了这个问题，最终希望实现什么结果？
+3. 如果不局限于我现在提出的做法，有没有更直接、更有效的方式实现这个结果？
+4. 如果继续往上思考，现有的工作流程或方式，有没有可能被重新设计？
+
+请按从简单到深入给出不同层级的解决方案，说明价值、条件并推荐最值得尝试的一种；不为了创新而增加复杂度。`
+  },
+  {
+    cat: "think", tags: ["通用"], src: "Felix Rieseberg",
+    name: "广度 · 跨领域借方法",
+    use: "跳出你的思路，找其他行业的解法（尖括号是占位符，建议替换）",
+    text: `不要局限于我现有的思路，帮我寻找其他专业领域有没有更好的解决方法。
+这些领域的顶尖专家会使用哪些<具体方法>？为什么适合当前任务？
+请选出最值得尝试的两三个，说明需要哪些<数据和工具>，以及怎么执行和验证。`
+  },
+
+  {
+    cat: "data", tags: ["金融", "通用"], src: "豆包工作",
+    name: "财报数据整理",
+    use: "取收入利润毛利率，标来源和截止日期，出表格",
+    text: `整理【公司】【时间范围】的公开财报数据：收入、利润、毛利率和主要经营数据，标注来源和数据截止日期，输出成表格。`
+  },
+  {
+    cat: "data", tags: ["电商"],
+    name: "电商多表取数对齐",
+    use: "订单/推广/退款/库存四表统一口径（我按六段结构改写）",
+    text: `目标
+
+把【订单表】【推广表】【退款表】【库存表】四份数据对齐到同一套口径，供后续分析使用。
+
+口径要求
+
+所有金额统一为净销售口径（扣除退款），不要混入退款前的毛销售额。
+统一到同一商品编码与营业日期；平台店铺名、商品编码、营业日期先做一致性检查，对不上的单独列出。
+当天数据未结束时，比较基准使用可比时点（如上期同时段），不要拿今天半天和昨天全天比。
+
+输出要求
+
+每张表标注数据来源与截点时间。
+某个表未到或字段缺失，就写"未到 / 缺字段"，不要填零、不要跳过。
+
+验收方向
+
+四张表的商品编码能一一对应，没有落在表外
+任何缺项都被显式标出，看不到零值冒充
+金额口径统一，可追溯到净销售`
+  },
+
+  {
+    cat: "viz", tags: ["金融"], src: "豆包工作",
+    name: "美联储调息概率看板",
+    use: "六段结构完整版，含可自检的验收标准",
+    text: `目标
+
+做一个专业的单页HTML看板，展示美联储加息概率的走势，并把它和影响概率的关键事件（FOMC会议、宏观数据发布、官员发言）结合起来。核心是让用户一眼看到：概率怎么变的、是什么事件推动的。
+
+设计思路
+
+主体是一张堆叠面积图：加息概率（红）+ 不变概率（灰）+ 降息概率（绿），三层加起来=100%
+关键事件在图表顶部用一排整齐的小符号标注（不要堆文字），鼠标悬停时弹出tooltip，里面放事件详情、概率变化幅度
+顶部放几个概览指标卡：当前利率区间、最新加息概率、一周变化、半年峰值
+底部放一张宏观数据表和一张事件详情表，列清楚关键数据发布的前值/现值/预期，以及对调息概率有影响事件名称和详情，通过tab来切换宏观数据表和事件详情表
+整体是专业金融看板风格，干净、克制，不要花哨
+
+数据获取
+
+用Wind金融数据插件查CME FedWatch的美联储加息概率时间序列（找"下次FOMC会议条件概率"相关的三个指标：加息/不变/降息）
+使用Wind金融数据插件分频次查询相关的宏观经济数据，包括但不限于CPI、核心CPI、PCE、非农就业等指标，时间跨度选半年左右，覆盖最近一次完整的加息周期叙事
+事件从Wind财经新闻里整理，包括但不限于FOMC会议、CPI、非农、Jackson Hole年会、美联储主席讲话等等，挑选觉得足够影响到调息概率的事件
+
+交互要求
+
+鼠标移到图表上任意位置，tooltip显示当天的三个概率明细
+如果当天有关键事件，tooltip下面多出一块：事件名、概率涨了还是跌了多少pp、一句话说明
+图表上不要直接写事件文字标签，全部收进tooltip
+事件标记用形状区分：菱形=FOMC会议、圆点=数据发布、方块=官员发言
+
+技术要求
+
+单文件HTML，ECharts做图表，所有数据内联在JS里
+ECharts 直接内嵌到 HTML 文件
+响应式：桌面和手机都能看
+加息相关用红色系，整体配色克制专业
+
+验收方向
+
+堆叠三层加起来正好100%，底部能看到绿色（降息概率不为零时）
+hover图表能看到概率明细，hover到事件点能看到事件详情
+tooltip内容没有溢出
+图表本身干净，没有文字标签乱堆
+宏观数据表整齐，能一眼看出哪次数据超预期、哪次不及预期`
+  },
+  {
+    cat: "viz", tags: ["电商"],
+    name: "电商运营看板",
+    use: "哪家店在掉、哪个款要断、哪个活动要收（我按六段结构改写）",
+    text: `目标
+
+做一个专业的单页HTML电商运营看板，覆盖【店铺数量】家店铺，核心是让负责人打开一眼看到：哪家店在掉、哪个款要断、哪个活动要收。
+
+设计思路
+
+主体分三块：顶部指标卡（今日GMV、净销售、毛利率、在途库存预警数）、中部主图（近30天各店净销售趋势，断货风险品用红色标注）、底部两张表（待决策事项表、异常商品表），用tab切换。
+整体风格干净克制，实际数据用实色，推算/预测用虚线或浅色。
+
+数据获取
+
+从【订单表】【推广表】【退款表】【库存表】分别取数，统一到同一商品编码与营业日期。
+当天数据未结束时，比较基准使用可比时点（如上期同时段），不要拿今天半天和昨天全天比。
+每张表标注数据截点时间；某个表未到就写"未到"，不要填零。
+
+交互要求
+
+点击某个商品可以下钻到单品明细：流量、价格、活动、库存四项变化并列展示。
+异常项 hover 显示判断依据（哪个指标变了、变了多少、对比基准是什么）。
+资料未齐的项用灰色标记，不要混在实际数据里。
+
+技术要求
+
+单文件HTML，ECharts做图表，数据内联，响应式，桌面和手机都能看。
+
+验收方向
+
+口径一致：所有金额都是净销售口径，没有混入退款前的毛销售额
+缺数标注：任何未到数据都显示"未到"，看不到零值
+可追溯：每个异常都能追到具体店铺、商品、日期
+无硬摊：核不到商品层的花费，留在店铺层，不摊到单品`
+  },
+
+  {
+    cat: "doc", tags: ["通用"], src: "豆包工作",
+    name: "汇报 PPT · 无模板",
+    use: "让它自己设计版式、配图、图表",
+    text: `根据这些研究资料，制作一份【研究主题】的汇报 PPT。根据内容设计版式、选择配图并绘制图表，关键数据和结论标明出处。`
+  },
+  {
+    cat: "doc", tags: ["通用"], src: "豆包工作",
+    name: "汇报 PPT · 有模板",
+    use: "沿用你上传模板的版式风格，只补内容",
+    text: `根据这些研究资料，制作一份【研究主题】的汇报 PPT。使用我上传的公司模板，沿用它的版式风格补充内容、延展页面，关键数据和结论标明出处。`
+  },
+
+  {
+    cat: "model", tags: ["金融", "通用"], src: "豆包工作",
+    name: "估值建模",
+    use: "三年财务预测 + 估值 + 多假设结果对比",
+    text: `/估值建模 用这份商业计划书做未来三年的财务预测和估值，把收入怎么涨、成本怎么算、假设怎么定写清楚，标出公式；再做一版不同假设下的结果对比。`
+  },
+
+  {
+    cat: "auto", tags: ["金融", "通用"], src: "豆包工作",
+    name: "每日早报推送",
+    use: "定时把要闻观点整理成卡片推到飞书群",
+    text: `每个交易日早 8:30 整理宏观要闻、行业动态和机构观点，写明出处，推送到飞书群。`
+  },
+  {
+    cat: "auto", tags: ["金融", "通用"], src: "豆包工作",
+    name: "财报更新监控",
+    use: "三态设计：有更新 / 无更新 / 取不到（取不到要单独说）",
+    text: `每天【时间】检查【公司名单】是否发布新财报。发现更新后，与上期财报比较收入、利润、经营数据和重大事项，标明来源、报告期及待核实项，生成提醒草稿供我核对。没有新财报不提醒；查询失败时单独说明。`
+  }
+];
+
+/* ---------- 渲染 ---------- */
+const app = document.getElementById("app");
+const qEl = document.getElementById("q");
+const clrEl = document.getElementById("clr");
+const chipsEl = document.getElementById("chips");
+let activeCat = "all";
+let keyword = "";
+
+const catCounts = {};
+DATA.forEach(d => { catCounts[d.cat] = (catCounts[d.cat] || 0) + 1; });
+
+document.getElementById("total").textContent = DATA.length;
+document.getElementById("catnum").textContent = Object.keys(catCounts).length;
+
+function buildChips() {
+  chipsEl.innerHTML = "";
+  const all = document.createElement("button");
+  all.className = "chip" + (activeCat === "all" ? " on" : "");
+  all.innerHTML = '全部<span class="n">' + DATA.length + '</span>';
+  all.onclick = () => { activeCat = "all"; render(); };
+  chipsEl.appendChild(all);
+
+  Object.keys(CATS).forEach(k => {
+    if (!catCounts[k]) return;
+    const b = document.createElement("button");
+    b.className = "chip" + (activeCat === k ? " on" : "");
+    b.innerHTML = CATS[k].label + '<span class="n">' + catCounts[k] + '</span>';
+    b.onclick = () => { activeCat = k; render(); };
+    chipsEl.appendChild(b);
+  });
+}
+
+function match(d) {
+  if (activeCat !== "all" && d.cat !== activeCat) return false;
+  if (!keyword) return true;
+  const s = (d.name + d.use + d.text + (d.src || "") + d.tags.join("")).toLowerCase();
+  return s.indexOf(keyword) > -1;
+}
+
+function render() {
+  buildChips();
+  app.innerHTML = "";
+  const list = DATA.filter(match);
+
+  if (!list.length) {
+    app.innerHTML = '<div class="empty">没找到。换个关键词，或点上面「全部」。</div>';
+    return;
+  }
+
+  Object.keys(CATS).forEach(k => {
+    const items = list.filter(d => d.cat === k);
+    if (!items.length) return;
+
+    const gh = document.createElement("div");
+    gh.className = "grouphead";
+    gh.innerHTML = '<span class="dot" style="background:' + CATS[k].color + '"></span>' +
+                   '<span class="t">' + CATS[k].label + '</span>' +
+                   '<span class="d">' + CATS[k].desc + '</span>';
+    app.appendChild(gh);
+
+    items.forEach(d => app.appendChild(card(d, CATS[k].color)));
+  });
+}
+
+function card(d, color) {
+  const el = document.createElement("div");
+  el.className = "card";
+
+  const head = document.createElement("div");
+  head.className = "head";
+  const mark = document.createElement("div");
+  mark.className = "mark";
+  mark.style.background = color;
+
+  const titles = document.createElement("div");
+  titles.className = "titles";
+
+  const name = document.createElement("div");
+  name.className = "name";
+  name.textContent = d.name;
+
+  const use = document.createElement("div");
+  use.className = "use";
+  use.textContent = d.use;
+
+  const tags = document.createElement("div");
+  tags.className = "tags";
+  d.tags.forEach(t => {
+    const s = document.createElement("span");
+    s.className = "tag";
+    s.textContent = t;
+    tags.appendChild(s);
+  });
+  if (d.src) {
+    const s = document.createElement("span");
+    s.className = "tag src";
+    s.textContent = "来源：" + d.src;
+    tags.appendChild(s);
+  } else {
+    const s = document.createElement("span");
+    s.className = "tag src";
+    s.textContent = "AI 改写";
+    tags.appendChild(s);
+  }
+
+  titles.appendChild(name);
+  titles.appendChild(use);
+  titles.appendChild(tags);
+  head.appendChild(mark);
+  head.appendChild(titles);
+
+  const pre = document.createElement("pre");
+  pre.textContent = d.text;
+
+  const bar = document.createElement("div");
+  bar.className = "bar";
+  const btnCopy = document.createElement("button");
+  btnCopy.className = "act";
+  btnCopy.textContent = "复制";
+  const btnSel = document.createElement("button");
+  btnSel.className = "ghost";
+  btnSel.textContent = "选中";
+
+  btnCopy.onclick = () => doCopy(d.text, btnCopy);
+  btnSel.onclick = () => {
+    const r = document.createRange();
+    r.selectNodeContents(pre);
+    const s = window.getSelection();
+    s.removeAllRanges();
+    s.addRange(r);
+    pre.scrollIntoView({ block: "center", behavior: "smooth" });
+  };
+
+  bar.appendChild(btnCopy);
+  bar.appendChild(btnSel);
+  el.appendChild(head);
+  el.appendChild(pre);
+  el.appendChild(bar);
+  return el;
+}
+
+/* ---------- 复制 ---------- */
+function doCopy(text, btn) {
+  const done = () => {
+    btn.textContent = "已复制 ✓";
+    btn.classList.add("ok");
+    setTimeout(() => { btn.textContent = "复制"; btn.classList.remove("ok"); }, 1600);
+  };
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+  } else {
+    fallbackCopy(text, done);
+  }
+}
+
+function fallbackCopy(text, cb) {
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.style.position = "fixed";
+  ta.style.top = "-2000px";
+  ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.select();
+  ta.setSelectionRange(0, text.length);
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+  document.body.removeChild(ta);
+  if (ok) cb();
+  else alert("自动复制被浏览器拦了，请点「选中」后长按选区复制。");
+}
+
+/* ---------- 搜索 ---------- */
+qEl.addEventListener("input", e => {
+  keyword = e.target.value.trim().toLowerCase();
+  clrEl.style.display = keyword ? "block" : "none";
+  render();
+});
+clrEl.onclick = () => {
+  qEl.value = "";
+  keyword = "";
+  clrEl.style.display = "none";
+  render();
+};
+
+render();
+</script>
+</body>
+</html>
